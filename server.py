@@ -70,7 +70,8 @@ def write_workbook(data, path):
     summary = wb.active
     summary.title = 'summary'
     layers, nodes = data['layers'], data['nodes']
-    summary.append(['item_id'] + [f"{x['name']}_th" for x in layers] + [f"{x['name']}_en" for x in layers])
+    languages = ('th', 'en')
+    summary.append(['item_id'] + [f"{layer['name']}_{lang}" for layer in layers for lang in languages])
     children = {}
     for node in nodes:
         children.setdefault(node.get('parent', ''), []).append(node)
@@ -78,7 +79,9 @@ def write_workbook(data, path):
         chain = chain + [node]
         descendants = children.get(node['uid'], [])
         if not descendants:
-            summary.append([str(node['id'])] + [str(chain[i].get('name_th', '')) if i < len(chain) else '' for i in range(len(layers))] + [str(chain[i].get('name_en', '')) if i < len(chain) else '' for i in range(len(layers))])
+            names = [str(chain[i].get(f'name_{lang}', '')) if i < len(chain) else ''
+                     for i in range(len(layers)) for lang in languages]
+            summary.append([str(node['id']), *names])
         for child in descendants:
             visit(child, chain)
     for root in children.get('', []):
@@ -120,6 +123,28 @@ def write_workbook(data, path):
         if os.path.exists(tmp): os.unlink(tmp)
 
 
+def resolve_layers(wb, layers):
+    missing = next((layer['name'] for layer in layers if layer['name'] not in wb), None)
+    if missing is None:
+        return layers
+
+    # The summary can retain the current sheet names after a layer is renamed.
+    header = next(wb['summary'].values, ())
+    count = len(layers)
+    columns = header[1:2 * count + 1]
+    if header[:1] == ('item_id',) and len(columns) == 2 * count:
+        for thai, english in ((columns[::2], columns[1::2]), (columns[:count], columns[count:])):
+            if all(isinstance(column, str) and column.endswith('_th') for column in thai):
+                names = [column[:-3] for column in thai]
+                if english == tuple(f'{name}_en' for name in names) and all(
+                    name in wb and (layer['name'] not in wb or layer['name'] == name)
+                    for layer, name in zip(layers, names)
+                ):
+                    return [dict(layer, name=name) for layer, name in zip(layers, names)]
+
+    raise ValueError(f'Layer worksheet {missing!r} is missing.')
+
+
 def read_workbook(path):
     wb = load_workbook(path, read_only=True, data_only=True)
     try:
@@ -127,9 +152,9 @@ def read_workbook(path):
             raise ValueError('Choose a Carbonara workbook or start with the downloadable template.')
         rows = list(wb['_hierarchy'].values)
         layers = [{'name': str(r[0]), 'color': str(r[1])} for r in rows[2:] if r[0]]
+        layers = resolve_layers(wb, layers)
         nodes, index = [], {}
         for level, layer in enumerate(layers):
-            if layer['name'] not in wb: raise ValueError('A layer sheet is missing.')
             sheet = iter(wb[layer['name']].values)
             header = next(sheet, ())
             expected = ('id', 'parent_id', 'name_th', 'name_en', 'definition', 'remark', 'is_active')
@@ -167,6 +192,8 @@ def absolute_path(value):
 
 
 def browse_folder(path):
+    if not path.is_dir():
+        raise ValueError('That folder could not be found. Check the path and try again.')
     entries = []
     for entry in path.iterdir():
         if entry.is_dir():

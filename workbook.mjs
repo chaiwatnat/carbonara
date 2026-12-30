@@ -43,23 +43,51 @@ function validate({layers, nodes}) {
   }
 }
 
+function resolveLayers(xlsx, book, layers) {
+  const missing = layers.find(layer => !book.SheetNames.includes(layer.name));
+  if (!missing) return layers;
+
+  // The summary can retain the current sheet names after a layer is renamed.
+  const count = layers.length;
+  const range = {s: {r: 0, c: 0}, e: {r: 0, c: 2 * count}};
+  const [header = []] = xlsx.utils.sheet_to_json(book.Sheets[SUMMARY], {header: 1, range, defval: ''});
+  const columns = header.slice(1, 2 * count + 1);
+  if (header[0] === 'item_id' && columns.length === 2 * count) {
+    const paired = [columns.filter((_, index) => index % 2 === 0), columns.filter((_, index) => index % 2 === 1)];
+    const grouped = [columns.slice(0, count), columns.slice(count)];
+    for (const [thai, english] of [paired, grouped]) {
+      if (!thai.every(column => typeof column === 'string' && column.endsWith('_th'))) continue;
+      const names = thai.map(column => column.slice(0, -3));
+      if (names.every((name, index) => {
+        const declared = layers[index].name;
+        return english[index] === `${name}_en` && book.SheetNames.includes(name) &&
+          (!book.SheetNames.includes(declared) || declared === name);
+      })) {
+        return layers.map((layer, index) => ({...layer, name: names[index]}));
+      }
+    }
+  }
+
+  throw new Error(`The ${missing.name} worksheet is missing.`);
+}
+
 export function readWorkbook(xlsx, bytes) {
   const book = xlsx.read(bytes, {type: 'array', cellFormula: false, bookVBA: false});
   if (!book.Sheets[META] || !book.Sheets[SUMMARY]) {
     throw new Error('Choose a Carbonara workbook or start with the downloadable template.');
   }
   const rows = sheet => xlsx.utils.sheet_to_json(sheet, {header: 1, defval: ''});
-  const layers = rows(book.Sheets[META]).slice(2).filter(([name]) => name)
+  let layers = rows(book.Sheets[META]).slice(2).filter(([name]) => name)
     .map(([name, color]) => ({name: text(name), color: text(color)}));
   if (layers.length < 1 || layers.length > 5) {
     throw new Error('A hierarchy must have one to five layers.');
   }
+  layers = resolveLayers(xlsx, book, layers);
 
   const nodes = [];
   let parents = new Map();
   for (const [level, layer] of layers.entries()) {
     const sheet = book.Sheets[layer.name];
-    if (!sheet) throw new Error(`The ${layer.name} worksheet is missing.`);
     const [header = [], ...entries] = rows(sheet);
     if (!ITEM_COLUMNS.every((name, index) => header[index] === name)) {
       throw new Error(`Invalid columns in ${layer.name}.`);
@@ -104,14 +132,14 @@ export function createWorkbook(xlsx, state) {
     children.get(node.parent).push(node);
   }
   const languages = ['th', 'en'];
-  const summary = [['item_id', ...languages.flatMap(lang => layers.map(layer => `${layer.name}_${lang}`))]];
+  const summary = [['item_id', ...layers.flatMap(layer => languages.map(lang => `${layer.name}_${lang}`))]];
   function visit(node, ancestors) {
     const branch = [...ancestors, node];
     const descendants = children.get(node.uid);
     if (descendants) {
       for (const child of descendants) visit(child, branch);
     } else {
-      summary.push([node.id, ...languages.flatMap(lang => layers.map((_, index) => branch[index]?.[`name_${lang}`] ?? ''))]);
+      summary.push([node.id, ...layers.flatMap((_, index) => languages.map(lang => branch[index]?.[`name_${lang}`] ?? ''))]);
     }
   }
   for (const root of children.get('') ?? []) {

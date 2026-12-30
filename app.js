@@ -179,59 +179,100 @@ import {createWorkbook, readWorkbook} from './workbook.mjs';
   $('zoom-out').onclick=()=>zoomTo(zoom/1.2); $('zoom-in').onclick=()=>zoomTo(zoom*1.2); $('fit').onclick=fit;
   const picker = $('workbook-picker');
   const pickerStatus = $('workbook-picker-status');
+  const pickerLocation = $('workbook-location');
+  const pathOptions = $('workbook-path-options');
+  const pathInput = $('workbook-folder');
   let folder = '', parentFolder = '', pickerBusy = false;
 
-  async function pickWorkbook(url, data, onSuccess) {
+  function containingFolder(target) {
+    return target.slice(0, Math.max(target.lastIndexOf('/'), target.lastIndexOf('\\')) + 1);
+  }
+
+  async function pickWorkbook(url, data, loading, onSuccess) {
     if (pickerBusy) return;
     pickerBusy = true;
-    pickerStatus.textContent = 'Loading…';
+    pickerStatus.removeAttribute('data-error');
+    pickerStatus.textContent = loading;
+    $('workbook-entries').setAttribute('aria-busy', 'true');
     try {
       const result = await api(url, data);
       pickerStatus.textContent = '';
       onSuccess(result);
     } catch (error) {
+      pickerStatus.setAttribute('data-error', '');
       pickerStatus.textContent = error.message;
     } finally {
       pickerBusy = false;
+      $('workbook-entries').removeAttribute('aria-busy');
     }
   }
 
+  function workbookEntry(entry) {
+    const row = document.createElement('li');
+    const button = document.createElement('button');
+    button.type = 'button';
+    const icon = document.createElement('span');
+    icon.className = entry.directory ? 'workbook-entry-icon folder' : 'workbook-entry-icon';
+    icon.setAttribute('aria-hidden', 'true');
+    const name = document.createElement('span');
+    name.className = 'workbook-entry-name';
+    name.textContent = entry.name;
+    const arrow = document.createElement('span');
+    arrow.className = 'workbook-entry-arrow';
+    arrow.textContent = '›';
+    arrow.setAttribute('aria-hidden', 'true');
+    button.append(icon, name, arrow);
+    button.onclick = () => entry.directory ? showFolder(entry.path) : openWorkbook(entry.path);
+    row.append(button);
+    return row;
+  }
+
   function showFolder(nextPath) {
-    return pickWorkbook('/api/browse', {path: nextPath}, result => {
+    return pickWorkbook('/api/browse', {path: nextPath}, 'Loading folder…', result => {
       folder = result.path;
       parentFolder = result.parent;
-      $('workbook-folder').value = folder;
+      const folderName = folder.split(/[\\/]/).filter(Boolean).pop();
+      pickerLocation.textContent = parentFolder ? folderName : folder;
+      pickerLocation.title = folder;
       $('workbook-parent').disabled = !parentFolder;
-      $('workbook-entries').replaceChildren(...result.entries.map(entry => {
-        const row = document.createElement('li');
-        const button = document.createElement('button');
-        button.type = 'button';
-        button.textContent = entry.directory ? entry.name + '/' : entry.name;
-        button.onclick = () => entry.directory ? showFolder(entry.path) : openWorkbook(entry.path);
-        row.append(button);
-        return row;
-      }));
-      if (!result.entries.length) pickerStatus.textContent = 'No folders or .xlsx workbooks here.';
+      const files = result.entries.filter(entry => !entry.directory);
+      const folders = result.entries.filter(entry => entry.directory);
+      const entries = $('workbook-entries');
+      const moveFocus = pathOptions.contains(document.activeElement) ||
+        entries.contains(document.activeElement) || document.activeElement.disabled;
+      $('workbook-files').replaceChildren(...files.map(workbookEntry));
+      $('workbook-folders').replaceChildren(...folders.map(workbookEntry));
+      $('workbook-empty').hidden = files.length > 0;
+      $('workbook-subfolders').hidden = folders.length === 0;
+      entries.hidden = false;
+      entries.scrollTop = 0;
+      pathOptions.open = false;
+      if (moveFocus) pickerLocation.focus();
     });
   }
 
   function openWorkbook(target) {
     if (pickerBusy || !confirmDiscard()) return;
-    return pickWorkbook('/api/open', {path: target}, result => {
+    return pickWorkbook('/api/open', {path: target}, 'Opening workbook…', result => {
+      folder = containingFolder(result.path);
       loadBoard(result.state, result.path, result.saved_at, 'Hierarchy opened.');
       picker.close();
     });
   }
 
   function showPicker() {
+    pathOptions.open = false;
     picker.showModal();
-    showFolder(folder);
+    showFolder(folder || containingFolder(path));
   }
   $('close-workbook-picker').onclick = () => { if (!pickerBusy) picker.close(); };
   picker.addEventListener('cancel', event => { if (pickerBusy) event.preventDefault(); });
   $('workbook-folder-form').onsubmit = event => {
     event.preventDefault();
-    showFolder($('workbook-folder').value);
+    const target = pathInput.value.trim().replace(/^"(.*)"$/, '$1');
+    if (!target) return;
+    if (/\.xlsx$/i.test(target)) openWorkbook(target);
+    else showFolder(target);
   };
   $('workbook-parent').onclick = () => showFolder(parentFolder);
   $('workbook-home').onclick = () => showFolder('');

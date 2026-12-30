@@ -5,13 +5,37 @@
 <div class="statusbar"><span id="status" role="status"></span></div>
 <main id="workspace" aria-label="Hierarchy board"><div id="stage"><div id="board"></div><svg id="wires" aria-label="Hierarchy connections"></svg></div></main>
 <dialog id="workbook-picker" aria-labelledby="workbook-picker-title">
-  <div class="dialog-head"><h2 id="workbook-picker-title">Open workbook</h2><button type="button" class="close" id="close-workbook-picker" aria-label="Close">×</button></div>
-  <form id="workbook-folder-form" class="fields">
-    <label class="wide">Folder path<input id="workbook-folder" type="text" required></label>
-    <div class="wide"><button type="submit">Go</button> <button type="button" id="workbook-parent" disabled>Up one folder</button> <button type="button" id="workbook-home">Hierarchy folder</button></div>
-  </form>
+  <div class="dialog-head">
+    <div><h2 id="workbook-picker-title">Open a hierarchy</h2><p>Choose an Excel (.xlsx) workbook.</p></div>
+    <button type="button" class="close" id="close-workbook-picker" aria-label="Close">×</button>
+  </div>
+  <div class="workbook-location">
+    <button type="button" id="workbook-parent" title="Go to parent folder" disabled>↑ Up</button>
+    <span id="workbook-location" tabindex="-1" autofocus></span>
+    <button type="button" id="workbook-home">Hierarchy folder</button>
+  </div>
   <p id="workbook-picker-status" role="status"></p>
-  <ul id="workbook-entries" aria-label="Folders and workbooks"></ul>
+  <div id="workbook-entries" hidden>
+    <h3 id="workbook-files-label">Workbooks</h3>
+    <p id="workbook-empty" hidden>No Excel workbooks in this folder.</p>
+    <ul id="workbook-files" aria-labelledby="workbook-files-label"></ul>
+    <section id="workbook-subfolders" hidden>
+      <h3 id="workbook-folders-label">Folders</h3>
+      <ul id="workbook-folders" aria-labelledby="workbook-folders-label"></ul>
+    </section>
+  </div>
+  <div class="workbook-footer">
+    <details id="workbook-path-options">
+      <summary>Enter a path</summary>
+      <form id="workbook-folder-form">
+        <label for="workbook-folder">Full path to a folder or workbook</label>
+        <div>
+          <input id="workbook-folder" type="text" spellcheck="false" autocomplete="off" required>
+          <button type="submit" class="primary">Go</button>
+        </div>
+      </form>
+    </details>
+  </div>
 </dialog>
 <dialog id="editor"><form id="form"><div class="dialog-head"><h2 id="editor-title">Add item</h2><button type="button" class="close" id="close" aria-label="Close">×</button></div><div class="fields"><label>Layer<input id="layer-label" disabled></label><label>ID<input id="item-id" readonly></label><label id="parent-wrap">Parent<select id="parent"></select></label><label>English name<input id="name-en" required></label><label>Thai name <small>(optional)</small><input id="name-th"></label><label>Definition<textarea id="definition"></textarea></label><label>Remark<textarea id="remark"></textarea></label><label class="check wide"><input type="checkbox" id="active" checked> Active</label></div><div class="dialog-foot"><button type="button" id="delete" class="danger">Delete item</button><span></span><button type="button" id="cancel">Cancel</button><button class="primary" type="submit">Save item</button></div></form></dialog>
 <script type="module" src="app.js"></script></body></html>
